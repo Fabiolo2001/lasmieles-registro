@@ -595,8 +595,13 @@ async function exportPdf(){
       theme:'striped',styles:{fontSize:8.5,cellPadding:3.5,overflow:'linebreak'},headStyles:{fillColor:[30,90,60]},columnStyles:{0:{cellWidth:58},3:{cellWidth:170},5:{halign:'right',cellWidth:24},6:{halign:'right',cellWidth:40}},
       didParseCell:h=>{if(h.section==='body'&&h.column.index===7){const c=resColor[h.cell.raw];if(c){h.cell.styles.textColor=c;h.cell.styles.fontStyle='bold';}}},margin:{left:40,right:40}});
     const n=doc.internal.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(120);doc.text('Las Mieles Picks · uso interno · página '+i+' de '+n,W/2,820,{align:'center'});}
-    const slug=clean(A.period).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-    await downloads.save({filename:'analisis-picks-'+(slug||'periodo')+'.pdf',data:doc.output('blob')});
+    // Nombre: jugada filtrada + intervalo de fechas, p. ej. "Jugada MVP 10-11-2026 a 16-11-2026.pdf"
+    const pkTxt=S.fPkg?clean(sel('fPkg')).replace(/^.*·\s*solo\s*/,'').replace(/\s*\(todo\)$/,''):'Todas las jugadas';
+    const extra=[S.fSport?clean(sel('fSport')):'',S.fType?clean(sel('fType')):''].filter(Boolean).join(' ');
+    const dmy=d=>{const [y,m,dd]=String(d).split('-');return dd+'-'+m+'-'+y;};
+    const rgTxt=A.range?(A.range[0]===A.range[1]?dmy(A.range[0]):dmy(A.range[0])+' a '+dmy(A.range[1])):'';
+    const fname=[pkTxt,extra,rgTxt].filter(Boolean).join(' ').replace(/[\\/:*?"<>|]+/g,'-').replace(/\s+/g,' ').trim();
+    await downloads.save({filename:(fname||'Analisis picks')+'.pdf',data:doc.output('blob')});
     toast('PDF listo');
   }catch(e){if(e&&e.code==='declined'){}else toast(e&&e.code==='rate_limited'?'Ya hay una descarga abierta. Termínala e inténtalo otra vez.':'No se pudo generar el PDF');console.warn(e);}
   finally{btn.disabled=false;btn.textContent='Exportar PDF';}}
@@ -626,7 +631,10 @@ function renderAna(){
   const st=stats(list);
   const rTxt=range?' ('+fmtShort(range[0])+(range[0]!==range[1]?' – '+fmtShort(range[1]):'')+')':'';
   const period=S.scope==='all'?'todo el histórico':nDays?'los últimos '+nDays+(nDays===1?' día':' días')+rTxt:S.scope==='wk'?'esta semana'+rTxt:S.scope==='lwk'?'la semana pasada'+rTxt:$('mTitle').textContent;
-  S.lastAna={list,st,period};ensureScores(list);
+  let rg=range;
+  if(!rg&&S.scope==='month'){const [y,m]=S.month.split('-').map(Number);rg=[S.month+'-01',S.month+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0')];}
+  if(!rg&&list.length){const ds=list.map(x=>x.date).filter(Boolean).sort();rg=[ds[0],ds[ds.length-1]];}
+  S.lastAna={list,st,period,range:rg};ensureScores(list);
   $('score').innerHTML=
     '<div class="tile"><div class="v">'+st.n+'</div><div class="s">Picks en '+esc(period)+'</div></div>'+
     '<div class="tile"><div class="v rec"><span class="w">'+st.w+'</span>-<span class="l">'+st.l+'</span>-'+st.p+'</div><div class="s">Ganados, perdidos y nulos</div></div>'+
