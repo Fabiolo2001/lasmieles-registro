@@ -117,6 +117,20 @@ textarea{resize:vertical;min-height:64px}
 .filters label{display:flex;flex-direction:column;gap:4px;min-width:150px;flex:1 1 150px;max-width:240px}
 .score{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:20px}
 .tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px}
+.uchart{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;margin:0 0 14px}
+.uchart .big{font-family:var(--display);font-size:56px;line-height:1;font-weight:700}
+.uchart .big.w{color:var(--win)}.uchart .big.l{color:var(--loss)}
+.uchart .sub{color:var(--muted);font-size:13px;letter-spacing:.04em;text-transform:uppercase;margin-top:4px}
+.uchart svg{display:block;width:100%;height:auto;margin:12px 0 4px}
+.uchart .mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.uchart .mini div{border:1px solid var(--line);border-radius:10px;padding:10px;text-align:center}
+.uchart .mini b{display:block;font-family:var(--display);font-size:24px}
+.uchart .mini span{font-size:12px;color:var(--muted)}
+.ubars{margin-top:14px;display:grid;gap:6px}
+.ubars .r{display:grid;grid-template-columns:minmax(90px,34%) 1fr 72px;gap:8px;align-items:center;font-size:13px}
+.ubars .t{height:12px;background:var(--sunk);border-radius:6px;position:relative;overflow:hidden}
+.ubars .t i{position:absolute;top:0;bottom:0;border-radius:6px}
+.ubars .v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
 .tile .v{font-family:var(--display);font-weight:700;font-size:40px;line-height:1;font-variant-numeric:tabular-nums}
 .tile .v.rec{letter-spacing:.02em}
 .tile .s{font-size:13px;color:var(--muted);margin-top:4px}
@@ -272,6 +286,7 @@ tr.tot td{font-weight:600}
       <button class="btn" id="refreshRes" style="align-self:end">Actualizar resultados</button>
       <button class="btn primary" id="exportPdf" style="align-self:end">Exportar PDF</button>
     </div>
+    <div class="uchart" id="uchart" hidden></div>
     <div class="score" id="score"></div>
     <div class="tables" id="tables"></div>
   </section>
@@ -584,7 +599,9 @@ async function exportPdf(){
       y=doc.lastAutoTable.finalY+20;};
     const pk=[];PKGS.forEach(P=>{const pl=A.list.filter(x=>x.package===P.id);if(!pl.length)return;
       pk.push(aggRows(pl,()=>P.name)[0]);if(P.secs.length>1)P.secs.forEach(s=>{const sl=A.list.filter(x=>x.package===P.id&&x.section===s.id);if(sl.length){const r=aggRows(sl,()=>'   '+s.name)[0];pk.push(r);}});});
-    tbl('Por paquete',pk);tbl('Por deporte',aggRows(A.list,x=>x.sport,SPORTS));{const fu=A.list.filter(x=>x.sport==='SOCCER');if(fu.length)tbl('Futbol por liga',aggRows(fu,ligaDe));}tbl('Por tipo de jugada',aggRows(A.list,x=>x.betType,TYPES));
+    tbl('Por paquete',pk);tbl('Por deporte',aggRows(A.list,x=>x.sport,SPORTS));{const fu=A.list.filter(x=>x.sport==='SOCCER');if(fu.length)tbl('Futbol por liga',aggRows(fu,ligaDe));}
+    {const rows=[];PKGS.forEach(P=>{const pl=A.list.filter(x=>x.package===P.id);const sps=[...new Set(pl.map(x=>x.sport).filter(Boolean))];if(!pl.length||sps.length<2)return;
+      rows.push(aggRows(pl,()=>P.name)[0]);aggRows(pl,x=>'   '+x.sport,SPORTS.map(z=>'   '+z)).forEach(r=>rows.push(r));});if(rows.length)tbl('Cada paquete por deporte',rows);}tbl('Por tipo de jugada',aggRows(A.list,x=>x.betType,TYPES));
     const RL={ganado:'Ganado',perdido:'Perdido',nulo:'Nulo',pendiente:'Pendiente'};
     const sorted=A.list.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
     if(y>700){doc.addPage();y=48;}
@@ -620,6 +637,39 @@ const LIGA_NOMBRE={'eng.1':'Premier League','esp.1':'LaLiga','ita.1':'Serie A','
 function ligaDe(x){const gs=(Array.isArray(x.legs)&&x.legs.length?x.legs.map(l=>l.game):[x.game]).filter(g=>g&&g.league);
   if(!gs.length)return 'Sin liga identificada';const ls=[...new Set(gs.map(g=>g.league))];
   return ls.length>1?'Varias ligas':(LIGA_NOMBRE[ls[0]]||ls[0]);}
+/* Gráfica de unidades netas acumuladas (solo picks con cuota y resultado) + unidades de cada cosa */
+function renderUChart(list,period){
+  const el=$('uchart');if(!el)return;
+  const dec=list.filter(x=>(x.result==='ganado'||x.result==='perdido')&&x.odds!=null&&x.odds!==''&&Number(x.odds)!==0)
+    .sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.createdAt||'').localeCompare(String(b.createdAt||'')));
+  if(dec.length<2){el.hidden=true;el.innerHTML='';return;}
+  const pnl=x=>x.result==='ganado'?profitOf(x):-(Number(x.units)||0);
+  let acc=0;const pts=[0].concat(dec.map(x=>acc+=pnl(x)));
+  const st=stats(list),W=640,H=180,P=6;const mn=Math.min(0,...pts),mx=Math.max(0,...pts),rg=(mx-mn)||1;
+  const X=i=>P+i*(W-2*P)/(pts.length-1),Y=v=>P+(mx-v)*(H-2*P)/rg;
+  const line=pts.map((v,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)).join(' ');
+  const pos=acc>=0,col=pos?'var(--win)':'var(--loss)';
+  const area=line+' L'+X(pts.length-1).toFixed(1)+' '+Y(0).toFixed(1)+' L'+X(0).toFixed(1)+' '+Y(0).toFixed(1)+' Z';
+  const f=v=>(v>=0?'+':'')+v.toFixed(2)+'u',f1=v=>(v>=0?'+':'')+v.toFixed(1)+'u';
+  // la mejor parte: por paquete, y en fútbol por liga
+  const grp=(fn)=>{const g={};list.forEach(x=>{const k=fn(x);if(k)(g[k]=g[k]||[]).push(x);});return Object.entries(g).map(([k,l])=>[k,stats(l)]).filter(([,s])=>s.staked>0);};
+  const futbol=list.filter(x=>x.sport==='SOCCER');
+  const parts=(futbol.length&&S.fSport==='SOCCER')?grp(ligaDe):(S.fPkg?grp(x=>x.sport):grp(x=>(pkgOf(x.package)||{}).name));
+  const best=parts.filter(([,s])=>s.staked>=10).sort((a,b)=>b[1].roi-a[1].roi)[0];
+  const last=dec[dec.length-1].date.slice(0,7);const mes=stats(list.filter(x=>String(x.date).startsWith(last)));
+  const MESN=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  const first=new Date(dec[0].date+'T12:00:00');
+  let h='<div class="big '+(pos?'w':'l')+'">'+f(acc)+'</div><div class="sub">Unidades netas desde el '+first.getDate()+' '+MESN[first.getMonth()].slice(0,3)+' · '+dec.length+' jugadas con cuota</div>'+
+    '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Unidades acumuladas: '+f(acc)+'"><line x1="'+P+'" x2="'+(W-P)+'" y1="'+Y(0).toFixed(1)+'" y2="'+Y(0).toFixed(1)+'" stroke="var(--line)" stroke-dasharray="4 4"/>'+
+    '<path d="'+area+'" fill="'+col+'" opacity=".14"/><path d="'+line+'" fill="none" stroke="'+col+'" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>'+
+    '<circle cx="'+X(pts.length-1).toFixed(1)+'" cy="'+Y(acc).toFixed(1)+'" r="5" fill="var(--surface)" stroke="'+col+'" stroke-width="2.5"/></svg>'+
+    '<div class="mini"><div><b class="'+(st.roi>=0?'w':'l')+'">'+(st.roi!=null?(st.roi>=0?'+':'')+st.roi.toFixed(1)+'%':'—')+'</b><span>yield</span></div>'+
+    '<div><b class="'+(best&&best[1].roi>=0?'w':'l')+'">'+(best?(best[1].roi>=0?'+':'')+best[1].roi.toFixed(1)+'%':'—')+'</b><span>'+(best?'yield '+esc(best[0]):'mejor apartado')+'</span></div>'+
+    '<div><b class="'+(mes.net>=0?'w':'l')+'">'+f1(mes.net)+'</b><span>en '+MESN[Number(last.slice(5,7))-1]+'</span></div></div>';
+  if(parts.length>1){const mxa=Math.max(...parts.map(([,s])=>Math.abs(s.net)))||1;
+    h+='<div class="ubars">'+parts.sort((a,b)=>b[1].net-a[1].net).map(([k,s])=>{const w=Math.abs(s.net)/mxa*50;
+      return '<div class="r"><span>'+esc(k)+'</span><div class="t"><i style="left:'+(s.net>=0?50:50-w)+'%;width:'+w+'%;background:'+(s.net>=0?'var(--win)':'var(--loss)')+'"></i></div><span class="v '+(s.net>=0?'w':'l')+'">'+f(s.net)+'</span></div>';}).join('')+'</div>';}
+  el.innerHTML=h;el.hidden=false;}
 function groupTable(title,list,keyFn,order){
   const g={};list.forEach(x=>{const k=keyFn(x)||'Sin dato';(g[k]=g[k]||[]).push(x);});
   let keys=Object.keys(g);keys.sort((a,b)=>{const ia=order?order.indexOf(a):-1,ib=order?order.indexOf(b):-1;
@@ -642,7 +692,7 @@ function renderAna(){
   let rg=range;
   if(!rg&&S.scope==='month'){const [y,m]=S.month.split('-').map(Number);rg=[S.month+'-01',S.month+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0')];}
   if(!rg&&list.length){const ds=list.map(x=>x.date).filter(Boolean).sort();rg=[ds[0],ds[ds.length-1]];}
-  S.lastAna={list,st,period,range:rg};ensureScores(list);
+  S.lastAna={list,st,period,range:rg};renderUChart(list,period);ensureScores(list);
   $('score').innerHTML=
     '<div class="tile"><div class="v">'+st.n+'</div><div class="s">Picks en '+esc(period)+'</div></div>'+
     '<div class="tile"><div class="v rec"><span class="w">'+st.w+'</span>-<span class="l">'+st.l+'</span>-'+st.p+'</div><div class="s">Ganados, perdidos y nulos</div></div>'+
@@ -657,8 +707,15 @@ function renderAna(){
     t+=rowHtml(P.name,stats(pl),'tot');
     if(P.secs.length>1)P.secs.forEach(s=>{const sl=pl.filter(x=>x.section===s.id);if(sl.length)t+=rowHtml(s.name,stats(sl),'sub');});});
   t+='</tbody></table></div></div>';
+  // Cada paquete por deporte (y el fútbol de cada paquete, por liga)
+  let tp='';PKGS.forEach(P=>{const pl=list.filter(x=>x.package===P.id);if(!pl.length)return;
+    const sps=[...new Set(pl.map(x=>x.sport).filter(Boolean))];const soloFut=sps.length===1&&sps[0]==='SOCCER';
+    if(sps.length<2&&!soloFut)return;tp+=rowHtml(P.name,stats(pl),'tot');
+    if(soloFut){const g={};pl.forEach(x=>{const k=ligaDe(x);(g[k]=g[k]||[]).push(x);});Object.keys(g).sort((a,b)=>g[b].length-g[a].length).forEach(k=>tp+=rowHtml(k,stats(g[k]),'sub'));}
+    else SPORTS.concat(sps.filter(x=>!SPORTS.includes(x))).forEach(sp=>{const sl=pl.filter(x=>x.sport===sp);if(sl.length)tp+=rowHtml(sp,stats(sl),'sub');});});
+  const porPaqDep=tp?'<div class="tbl"><h3>Cada paquete por deporte</h3><div class="tscroll"><table>'+THEAD+'<tbody>'+tp+'</tbody></table></div></div>':'';
   const futbol=list.filter(x=>x.sport==='SOCCER');
-  let html=t+groupTable('Por deporte',list,x=>x.sport,SPORTS)+(futbol.length?groupTable('Fútbol por liga',futbol,ligaDe):'')+groupTable('Por tipo de jugada',list,x=>x.betType,TYPES);
+  let html=t+porPaqDep+groupTable('Por deporte',list,x=>x.sport,SPORTS)+(futbol.length?groupTable('Fútbol por liga',futbol,ligaDe):'')+groupTable('Por tipo de jugada',list,x=>x.betType,TYPES);
   const sorted=list.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
   const RL={ganado:'Ganado',perdido:'Perdido',nulo:'Nulo',pendiente:'Pendiente'};
   const plays='<div class="tbl full"><h3>Jugadas ('+sorted.length+')</h3><div class="tscroll"><table class="plays"><thead><tr><th>Fecha</th><th>Paquete</th><th>Deporte</th><th>Jugada</th><th>Partido</th><th>Tipo</th><th>U</th><th>Cuota</th><th>Resultado</th></tr></thead><tbody>'+
