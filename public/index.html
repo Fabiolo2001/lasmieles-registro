@@ -584,7 +584,7 @@ async function exportPdf(){
       y=doc.lastAutoTable.finalY+20;};
     const pk=[];PKGS.forEach(P=>{const pl=A.list.filter(x=>x.package===P.id);if(!pl.length)return;
       pk.push(aggRows(pl,()=>P.name)[0]);if(P.secs.length>1)P.secs.forEach(s=>{const sl=A.list.filter(x=>x.package===P.id&&x.section===s.id);if(sl.length){const r=aggRows(sl,()=>'   '+s.name)[0];pk.push(r);}});});
-    tbl('Por paquete',pk);tbl('Por deporte',aggRows(A.list,x=>x.sport,SPORTS));tbl('Por tipo de jugada',aggRows(A.list,x=>x.betType,TYPES));
+    tbl('Por paquete',pk);tbl('Por deporte',aggRows(A.list,x=>x.sport,SPORTS));{const fu=A.list.filter(x=>x.sport==='SOCCER');if(fu.length)tbl('Futbol por liga',aggRows(fu,ligaDe));}tbl('Por tipo de jugada',aggRows(A.list,x=>x.betType,TYPES));
     const RL={ganado:'Ganado',perdido:'Perdido',nulo:'Nulo',pendiente:'Pendiente'};
     const sorted=A.list.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
     if(y>700){doc.addPage();y=48;}
@@ -612,6 +612,14 @@ function pctCell(pct){if(pct==null)return '<td>—</td><td class="barcell"><div 
   return '<td>'+pct.toFixed(1)+'%</td><td class="barcell"><div class="bar"><i class="'+c+'" style="width:'+Math.max(2,pct).toFixed(0)+'%"></i></div></td>';}
 function rowHtml(label,st,cls){return '<tr class="'+(cls||'')+'"><td>'+esc(label)+'</td><td>'+st.n+'</td><td><span class="w">'+st.w+'</span>-<span class="l">'+st.l+'</span>-'+st.p+'</td>'+pctCell(st.pct)+'<td>'+(st.pend||'')+'</td></tr>';}
 const THEAD='<thead><tr><th></th><th>Picks</th><th>G-P-N</th><th>Acierto</th><th></th><th>Pend.</th></tr></thead>';
+const LIGA_NOMBRE={'eng.1':'Premier League','esp.1':'LaLiga','ita.1':'Serie A','ger.1':'Bundesliga','fra.1':'Ligue 1','uefa.champions':'Champions League','uefa.europa':'Europa League','uefa.europa.conf':'Conference League',
+  'usa.1':'MLS','mex.1':'Liga MX','por.1':'Liga Portugal','ned.1':'Eredivisie','bel.1':'Liga belga','tur.1':'Superliga turca','sau.1':'Liga saudí','arg.1':'Liga argentina','bra.1':'Brasileirão','col.1':'Liga colombiana',
+  'conmebol.libertadores':'Copa Libertadores','conmebol.sudamericana':'Copa Sudamericana','eng.2':'Championship','esp.2':'LaLiga 2','ita.2':'Serie B','ger.2':'2. Bundesliga','eng.fa':'FA Cup','eng.league_cup':'Carabao Cup',
+  'esp.copa_del_rey':'Copa del Rey','ita.coppa_italia':'Coppa Italia','ger.dfb_pokal':'DFB-Pokal','fra.coupe_de_france':'Copa de Francia','concacaf.champions':'Concachampions','fifa.friendly':'Amistosos','fifa.world':'Mundial'};
+/* Liga de un pick de fútbol (combinadas: la liga si todas las selecciones son de la misma, si no «Varias ligas») */
+function ligaDe(x){const gs=(Array.isArray(x.legs)&&x.legs.length?x.legs.map(l=>l.game):[x.game]).filter(g=>g&&g.league);
+  if(!gs.length)return 'Sin liga identificada';const ls=[...new Set(gs.map(g=>g.league))];
+  return ls.length>1?'Varias ligas':(LIGA_NOMBRE[ls[0]]||ls[0]);}
 function groupTable(title,list,keyFn,order){
   const g={};list.forEach(x=>{const k=keyFn(x)||'Sin dato';(g[k]=g[k]||[]).push(x);});
   let keys=Object.keys(g);keys.sort((a,b)=>{const ia=order?order.indexOf(a):-1,ib=order?order.indexOf(b):-1;
@@ -649,7 +657,8 @@ function renderAna(){
     t+=rowHtml(P.name,stats(pl),'tot');
     if(P.secs.length>1)P.secs.forEach(s=>{const sl=pl.filter(x=>x.section===s.id);if(sl.length)t+=rowHtml(s.name,stats(sl),'sub');});});
   t+='</tbody></table></div></div>';
-  let html=t+groupTable('Por deporte',list,x=>x.sport,SPORTS)+groupTable('Por tipo de jugada',list,x=>x.betType,TYPES);
+  const futbol=list.filter(x=>x.sport==='SOCCER');
+  let html=t+groupTable('Por deporte',list,x=>x.sport,SPORTS)+(futbol.length?groupTable('Fútbol por liga',futbol,ligaDe):'')+groupTable('Por tipo de jugada',list,x=>x.betType,TYPES);
   const sorted=list.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
   const RL={ganado:'Ganado',perdido:'Perdido',nulo:'Nulo',pendiente:'Pendiente'};
   const plays='<div class="tbl full"><h3>Jugadas ('+sorted.length+')</h3><div class="tscroll"><table class="plays"><thead><tr><th>Fecha</th><th>Paquete</th><th>Deporte</th><th>Jugada</th><th>Partido</th><th>Tipo</th><th>U</th><th>Cuota</th><th>Resultado</th></tr></thead><tbody>'+
