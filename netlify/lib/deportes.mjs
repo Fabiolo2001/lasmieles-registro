@@ -12,11 +12,26 @@ export const LEAGUES = {
   mlb: "baseball/mlb", nhl: "hockey/nhl", nba: "basketball/nba", nfl: "football/nfl",
   ncaaf: "football/college-football", ncaab: "basketball/mens-college-basketball", ufc: "mma/ufc",
 };
+// Códigos de ESPN (lista oficial: sports.core.api.espn.com/v2/sports/soccer/leagues). La liga saudí es ksa.1 (no sau.1).
 const SOCCER = ["eng.1", "esp.1", "ita.1", "ger.1", "fra.1", "uefa.champions", "uefa.europa", "uefa.europa.conf",
-  "usa.1", "mex.1", "por.1", "ned.1", "bel.1", "tur.1", "sau.1", "arg.1", "bra.1", "col.1",
+  "usa.1", "mex.1", "por.1", "ned.1", "bel.1", "tur.1", "arg.1", "bra.1", "col.1",
   "conmebol.libertadores", "conmebol.sudamericana", "eng.2", "esp.2", "ita.2", "ger.2", "eng.fa", "eng.league_cup",
-  "esp.copa_del_rey", "ita.coppa_italia", "ger.dfb_pokal", "fra.coupe_de_france", "concacaf.champions", "fifa.friendly", "fifa.world"];
+  "esp.copa_del_rey", "ita.coppa_italia", "ger.dfb_pokal", "fra.coupe_de_france", "concacaf.champions", "fifa.friendly", "fifa.world",
+  // Mundo árabe, Asia y África
+  "ksa.1", "ksa.kings.cup", "afc.champions", "afc.cup", "global.gulf_cup", "afc.asian.cup", "caf.champions", "caf.confed", "caf.nations", "rsa.1",
+  // Resto de Europa
+  "sco.1", "sco.tennents", "aut.1", "gre.1", "swe.1", "den.1", "nor.1", "rus.1", "eng.3", "eng.4", "fra.2", "ned.2", "ned.cup",
+  "por.taca.portugal", "esp.super_cup", "ita.super_cup", "fra.super_cup", "ger.super_cup", "uefa.super_cup", "uefa.nations", "uefa.euro", "uefa.euroq",
+  // América
+  "mex.2", "arg.2", "arg.copa", "bra.2", "bra.copa_do_brazil", "chi.1", "uru.1", "per.1", "par.1", "ecu.1", "ven.1", "bol.1",
+  "hon.1", "crc.1", "gua.1", "slv.1", "concacaf.leagues.cup", "concacaf.nations.league", "concacaf.gold", "conmebol.america",
+  // Asia-Pacífico y mundiales
+  "jpn.1", "chn.1", "aus.1", "ind.1", "fifa.cwc", "fifa.intercontinental_cup", "fifa.worldq.uefa", "fifa.worldq.conmebol",
+  "fifa.worldq.concacaf", "fifa.worldq.afc", "fifa.worldq.caf", "club.friendly"];
 for (const s of SOCCER) LEAGUES[s] = "soccer/" + s;
+// Ligas que ESPN no tiene (Emiratos, Catar, Egipto…): API-Football, solo si está APIFOOTBALL_KEY
+LEAGUES.apif = "apif";
+if (Netlify.env.get("APIFOOTBALL_KEY")) SOCCER.push("apif");
 export const SPORT_LEAGUES = {
   MLB: ["mlb"], NHL: ["nhl"], NBA: ["nba"], NFL: ["nfl"], NCAAF: ["ncaaf"], NCAAB: ["ncaab"], UFC: ["ufc"], SOCCER: SOCCER,
 };
@@ -72,6 +87,7 @@ function simplify(ev, league) {
 }
 
 export async function scoreboard(league, ymd) {
+  if (league === "apif") return apifDay(ymd);
   const path = LEAGUES[league];
   if (!path) return [];
   const url = `https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard?dates=${ymdc(ymd)}&limit=300${EXTRA[league] || ""}`;
@@ -81,10 +97,57 @@ export async function scoreboard(league, ymd) {
   } catch (e) { console.warn(String(e)); return []; }
 }
 
+/* ---------- API-Football (respaldo para fútbol que ESPN no cubre) ----------
+   Plan gratis: 100 consultas al día. Una consulta trae TODOS los partidos del día; se guarda 20 minutos
+   (30 horas si el día ya pasó) y nunca se pasa de 90 consultas al día. */
+const apifMem = new Map();
+const APIF_LIVE = new Set(["1H", "HT", "2H", "ET", "BT", "P", "LIVE", "INT", "SUSP"]);
+const APIF_DONE = new Set(["FT", "AET", "PEN", "AWD", "WO"]);
+async function apifFixtures(ymd) {
+  const key = Netlify.env.get("APIFOOTBALL_KEY");
+  if (!key) return [];
+  const m = apifMem.get(ymd);
+  const fresh = (t) => Date.now() - t < (ymd < todayYmd() ? 30 * 3600e3 : 20 * 60e3);
+  if (m && fresh(m.t)) return m.v;
+  const { getStore } = await import("@netlify/blobs");
+  const st = getStore({ name: "apif", consistency: "strong" });
+  const c = await st.get("day-" + ymd, { type: "json" }).catch(() => null);
+  if (c && fresh(c.t)) { apifMem.set(ymd, c); return c.v; }
+  const today = new Date().toISOString().slice(0, 10);
+  const cnt = (await st.get("cnt", { type: "json" }).catch(() => null)) || {};
+  if (cnt.d === today && cnt.n >= 90) return c ? c.v : [];
+  try {
+    const r = await fetch(`https://v3.football.api-sports.io/fixtures?date=${ymd}&timezone=America/New_York`, { headers: { "x-apisports-key": key } });
+    await st.setJSON("cnt", { d: today, n: (cnt.d === today ? cnt.n : 0) + 1 });
+    const j = await r.json();
+    const v = (j.response || []).map((f) => {
+      const s = (f.fixture && f.fixture.status) || {}, sh = s.short || "NS";
+      return { id: String(f.fixture.id), league: "apif", lname: [f.league && f.league.name, f.league && f.league.country].filter(Boolean).join(" · "),
+        start: f.fixture.date, name: f.teams.away.name + " at " + f.teams.home.name, home: f.teams.home.name, away: f.teams.away.name,
+        homeAbbr: f.teams.home.name, awayAbbr: f.teams.away.name,
+        homeScore: f.goals.home != null ? String(f.goals.home) : "", awayScore: f.goals.away != null ? String(f.goals.away) : "",
+        winner: f.teams.home.winner ? "home" : f.teams.away.winner ? "away" : null,
+        state: APIF_DONE.has(sh) ? "post" : APIF_LIVE.has(sh) ? "in" : ["PST", "CANC", "ABD"].includes(sh) ? "post" : "pre",
+        completed: APIF_DONE.has(sh), detail: (s.long || sh) + (s.elapsed && APIF_LIVE.has(sh) ? " " + s.elapsed + "'" : ""),
+        ht: f.score && f.score.halftime ? `${f.score.halftime.home ?? ""}-${f.score.halftime.away ?? ""}` : "" };
+    });
+    const rec = { t: Date.now(), v };
+    apifMem.set(ymd, rec); await st.setJSON("day-" + ymd, rec);
+    return v;
+  } catch (e) { console.warn("apif " + e.message); return c ? c.v : []; }
+}
+async function apifDay(ymd) { return apifFixtures(ymd); }
+async function apifDetail(id) {
+  for (const [, rec] of apifMem) { const g = rec.v.find((x) => x.id === String(id)); if (g)
+    return `home ${g.home}: ${g.homeScore}${g.winner === "home" ? " GANADOR" : ""}\naway ${g.away}: ${g.awayScore}${g.winner === "away" ? " GANADOR" : ""}\nDescanso (local-visitante): ${g.ht}\nEstado: ${g.detail}\nLiga: ${g.lname}`; }
+  return "";
+}
+
 /* Datos detallados del partido para calificar (marcador por periodos, estadísticas, jugadores) */
 // ¿El pick es de un periodo concreto (cuarto, periodo, mitad, entradas)?
 export const isPeriodPick = (t) => /(1st|2nd|3rd|4th|first|second|third|fourth)\s*(quarter|period|half|inning|q\b)|\b[1-4]q\b|\b1h\b|\b2h\b|\bf5\b|first\s*5|cuarto|periodo|mitad|primera parte|segunda parte|entrada/i.test(String(t || ""));
 export async function gameDetail(league, gameId, { plays = false } = {}) {
+  if (league === "apif") return apifDetail(gameId);
   const path = LEAGUES[league];
   const evId = String(gameId).split(":")[0];
   try {
@@ -185,7 +248,7 @@ const nowIso = () => new Date().toISOString();
 const todayYmd = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
 
 const isCombo = (p) => p.betType === "Combinada";
-const gameRef = (g) => ({ league: g.league, id: g.id, ymd: g.ymd, name: g.away + " vs " + g.home, start: g.start });
+const gameRef = (g) => ({ league: g.league, id: g.id, ymd: g.ymd, name: g.away + " vs " + g.home, start: g.start, ...(g.lname ? { lname: g.lname } : {}) });
 const isMatched = (p) => isCombo(p) ? Array.isArray(p.legs) && p.legs.length > 1 && p.legs.every((l) => l.game) : !!p.game;
 const scoreTxt = (g) => `${g.away} ${g.awayScore} - ${g.homeScore} ${g.home}`;
 const num = (x) => { const n = parseFloat(String(x).replace(",", ".")); return Number.isFinite(n) ? n : null; };
@@ -226,6 +289,8 @@ export async function runUpdate({ ids = null, days = 7, log = console.log } = {}
   /* 1) Vincular picks (y cada selección de las combinadas) con su partido */
   // Reintenta hasta 6 veces seguidas; después, cada 15 minutos si el pick es de hoy o de ayer
   const recent = shiftDay(todayYmd(), -1);
+  // Nuevas ligas de fútbol (ene-2027): los picks de fútbol sin partido vuelven a intentarlo una vez desde cero
+  for (const p of picks) if (p.sport === "SOCCER" && !isMatched(p) && (p.matchV || 0) < 2) { p.matchTries = 0; patch(p.id, { matchTries: 0, matchV: 2 }); }
   const unmatched = picks.filter((p) => !isMatched(p) && ((p.matchTries || 0) < 6 ||
     (p.date >= recent && Date.now() - (p.matchAt ? Date.parse(p.matchAt) : 0) > 15 * 60e3)));
   const groups = {};
@@ -237,10 +302,22 @@ export async function runUpdate({ ids = null, days = 7, log = console.log } = {}
     for (const lg of SPORT_LEAGUES[sport]) {
       for (const g of await scoreboard(lg, date)) if (!games.find((x) => x.id === g.id && x.league === g.league)) games.push({ ...g, ymd: date });
     }
+    // Los partidos de API-Football son cientos al día: solo se pasan los que comparten alguna palabra con los picks
+    if (games.some((g) => g.league === "apif")) {
+      const norm = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]+/g, " ");
+      const stop = new Set(["over", "under", "goals", "goal", "btts", "yes", "draw", "total", "corners", "cards", "both", "teams", "score", "spread", "win", "moneyline", "club", "united", "city", "real", "sporting"]);
+      const toks = new Set(list.flatMap((p) => norm(p.pick + " " + (p.event || "")).split(" ")).filter((w) => w.length >= 4 && !stop.has(w)));
+      const espnNames = new Set(games.filter((g) => g.league !== "apif").map((g) => norm(g.home + "|" + g.away)));
+      for (let k = games.length - 1; k >= 0; k--) {
+        const g = games[k]; if (g.league !== "apif") continue;
+        const words = norm(g.home + " " + g.away).split(" ");
+        if (!words.some((w) => toks.has(w)) || espnNames.has(norm(g.home + "|" + g.away))) games.splice(k, 1);
+      }
+    }
     if (!games.length) { list.forEach((p) => patch(p.id, { matchTries: (p.matchTries || 0) + 1, matchAt: nowIso() })); continue; }
     const perLeague = {};
-    games.forEach((g) => { perLeague[g.league] = (perLeague[g.league] || 0) + 1; });
-    const gl = games.map((g, i) => ({ i, partido: g.away + " vs " + g.home, liga: g.league, inicio: g.start, partidosDeEsaLigaHoy: perLeague[g.league] })).slice(0, 400);
+    games.forEach((g) => { const k = g.lname || g.league; perLeague[k] = (perLeague[k] || 0) + 1; });
+    const gl = games.map((g, i) => ({ i, partido: g.away + " vs " + g.home, liga: g.lname || g.league, inicio: g.start, partidosDeEsaLigaHoy: g.league === "apif" ? 99 : perLeague[g.lname || g.league] })).slice(0, 400);
     const prompt = `Tengo picks de apuestas deportivas (${sport}) del ${date} (hora de Miami) y la lista de partidos de ese mismo día. Para cada pick, indica qué partido es usando el número "i" de la lista.
 Reglas:
 - Si el pick trae "partido" y ese partido está en la lista, úsalo: manda sobre todo lo demás. Si el "partido" del pick no está en la lista de hoy, ignóralo (puede estar mal) y busca por el jugador o el equipo.

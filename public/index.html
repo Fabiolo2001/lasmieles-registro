@@ -632,11 +632,17 @@ const THEAD='<thead><tr><th></th><th>Picks</th><th>G-P-N</th><th>Acierto</th><th
 const LIGA_NOMBRE={'eng.1':'Premier League','esp.1':'LaLiga','ita.1':'Serie A','ger.1':'Bundesliga','fra.1':'Ligue 1','uefa.champions':'Champions League','uefa.europa':'Europa League','uefa.europa.conf':'Conference League',
   'usa.1':'MLS','mex.1':'Liga MX','por.1':'Liga Portugal','ned.1':'Eredivisie','bel.1':'Liga belga','tur.1':'Superliga turca','sau.1':'Liga saudí','arg.1':'Liga argentina','bra.1':'Brasileirão','col.1':'Liga colombiana',
   'conmebol.libertadores':'Copa Libertadores','conmebol.sudamericana':'Copa Sudamericana','eng.2':'Championship','esp.2':'LaLiga 2','ita.2':'Serie B','ger.2':'2. Bundesliga','eng.fa':'FA Cup','eng.league_cup':'Carabao Cup',
+  'ksa.1':'Liga saudí','ksa.kings.cup':'Copa del Rey saudí','afc.champions':'Champions de Asia','afc.cup':'Copa AFC','global.gulf_cup':'Copa del Golfo','afc.asian.cup':'Copa Asiática',
+  'caf.champions':'Champions de África','caf.confed':'Copa Confederación CAF','caf.nations':'Copa África','sco.1':'Liga escocesa','aut.1':'Liga austriaca','gre.1':'Liga griega','swe.1':'Liga sueca','den.1':'Liga danesa','nor.1':'Liga noruega',
+  'rus.1':'Liga rusa','eng.3':'League One','eng.4':'League Two','fra.2':'Ligue 2','ned.2':'Eerste Divisie','ned.cup':'Copa holandesa','por.taca.portugal':'Taça de Portugal','esp.super_cup':'Supercopa de España','ita.super_cup':'Supercopa de Italia',
+  'uefa.nations':'Nations League','uefa.euro':'Eurocopa','mex.2':'Liga Expansión MX','arg.2':'Primera Nacional','bra.2':'Brasileirão B','bra.copa_do_brazil':'Copa de Brasil','chi.1':'Liga chilena','uru.1':'Liga uruguaya','per.1':'Liga peruana',
+  'par.1':'Liga paraguaya','ecu.1':'Liga ecuatoriana','ven.1':'Liga venezolana','bol.1':'Liga boliviana','hon.1':'Liga hondureña','crc.1':'Liga de Costa Rica','gua.1':'Liga guatemalteca','slv.1':'Liga salvadoreña','concacaf.leagues.cup':'Leagues Cup',
+  'concacaf.gold':'Copa Oro','conmebol.america':'Copa América','jpn.1':'J.League','chn.1':'Liga china','aus.1':'A-League','ind.1':'Liga india','fifa.cwc':'Mundial de Clubes','club.friendly':'Amistosos de clubes','rsa.1':'Liga sudafricana',
   'esp.copa_del_rey':'Copa del Rey','ita.coppa_italia':'Coppa Italia','ger.dfb_pokal':'DFB-Pokal','fra.coupe_de_france':'Copa de Francia','concacaf.champions':'Concachampions','fifa.friendly':'Amistosos','fifa.world':'Mundial'};
 /* Liga de un pick de fútbol (combinadas: la liga si todas las selecciones son de la misma, si no «Varias ligas») */
 function ligaDe(x){const gs=(Array.isArray(x.legs)&&x.legs.length?x.legs.map(l=>l.game):[x.game]).filter(g=>g&&g.league);
-  if(!gs.length)return 'Sin liga identificada';const ls=[...new Set(gs.map(g=>g.league))];
-  return ls.length>1?'Varias ligas':(LIGA_NOMBRE[ls[0]]||ls[0]);}
+  if(!gs.length)return 'Sin liga identificada';
+  const nm=g=>g.lname||LIGA_NOMBRE[g.league]||g.league;const ns=[...new Set(gs.map(nm))];return ns.length>1?'Varias ligas':ns[0];}
 /* Gráfica de unidades netas acumuladas (solo picks con cuota y resultado) + unidades de cada cosa */
 function renderUChart(list,period){
   const el=$('uchart');if(!el)return;
